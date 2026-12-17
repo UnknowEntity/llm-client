@@ -5,8 +5,6 @@ from unittest.mock import Mock, patch
 
 from nicegui import ui
 
-from ui.model_settings import ModelSettings
-from ui.prompt_input import PromptInput
 from interface.user_config import (
     AvailableSource,
     ModelConfig,
@@ -14,6 +12,7 @@ from interface.user_config import (
     UserConfig,
 )
 from service.user_config_service import UserConfigService
+from ui.pages.chat import ChatPage
 
 
 class PromptInputTests(unittest.TestCase):
@@ -32,7 +31,7 @@ class PromptInputTests(unittest.TestCase):
                 }
             )
         )
-        prompt = PromptInput(ui, config, on_send=Mock())
+        prompt = ChatPage(ui, config, Mock(messages=[]))
         prompt.render()
 
         self.assertIsNotNone(prompt.model_select)
@@ -52,19 +51,18 @@ class PromptInputTests(unittest.TestCase):
                 return_value=Path(directory),
             ):
                 config = UserConfigService.load()
-                prompt = PromptInput(ui, config, on_send=Mock())
+                prompt = ChatPage(ui, config, Mock(messages=[]))
                 prompt.render()
                 self.assertIsNone(prompt.model_select.value)
 
-                settings = ModelSettings(Mock(), config, on_save=prompt.refresh_models)
                 self.assertTrue(
-                    settings.save("open_router", "key", ["first", "second"])
+                    prompt.save_settings("open_router", "key", ["first", "second"])
                 )
                 source = AvailableSource.OPEN_ROUTER
                 self.assertEqual(prompt.model_select.value, (source.value, "first"))
                 prompt.model_select.value = (source.value, "second")
 
-                self.assertTrue(settings.save("open_router", "new-key", ["third"]))
+                self.assertTrue(prompt.save_settings("open_router", "new-key", ["third"]))
                 self.assertEqual(prompt.model_select.value, (source.value, "second"))
                 self.assertIn((source.value, "third"), prompt.model_select.options)
                 self.assertEqual(config.get_api_key("open_router"), "new-key")

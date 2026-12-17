@@ -3,7 +3,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from ui.model_settings import ModelSettings
 from interface.user_config import (
     AvailableSource,
     ModelConfig,
@@ -12,6 +11,7 @@ from interface.user_config import (
 )
 from repository.user_config_repository import FileUserConfigRepository
 from service.user_config_service import UserConfigService
+from ui.pages.chat import ChatPage
 
 
 class ModelSettingsTests(unittest.TestCase):
@@ -27,7 +27,7 @@ class ModelSettingsTests(unittest.TestCase):
         self.ui = Mock()
         self.repository = FileUserConfigRepository()
         self.service = UserConfigService.load(self.repository)
-        self.settings = ModelSettings(self.ui, self.service)
+        self.settings = ChatPage(self.ui, self.service, Mock(messages=[]))
 
     def test_saves_multiple_models_and_preserves_others(self):
         existing = ModelConfig(
@@ -44,7 +44,7 @@ class ModelSettingsTests(unittest.TestCase):
         )
 
         self.assertTrue(
-            self.settings.save(
+            self.settings.save_settings(
                 "open_router", " key ", [" model-a ", "model-b", "existing", "model-a"]
             )
         )
@@ -67,14 +67,14 @@ class ModelSettingsTests(unittest.TestCase):
             ("open_router", "key", [" "]),
         ):
             with self.subTest(source=source, key=key, models=models):
-                self.assertFalse(self.settings.save(source, key, models))
+                self.assertFalse(self.settings.save_settings(source, key, models))
                 self.ui.notify.assert_called_with(unittest.mock.ANY, type="negative")
         self.assertFalse((Path(self.temp_dir.name) / "user.config.json").exists())
 
     def test_save_failure_is_reported(self):
         with patch.object(self.repository, "save", side_effect=OSError("disk full")):
             with self.assertLogs("utils.logger", level="ERROR"):
-                self.assertFalse(self.settings.save("open_router", "key", ["model"]))
+                self.assertFalse(self.settings.save_settings("open_router", "key", ["model"]))
         self.assertEqual(self.service.config.model, {})
         self.ui.notify.assert_called_with(unittest.mock.ANY, type="negative")
 
@@ -82,9 +82,9 @@ class ModelSettingsTests(unittest.TestCase):
         repository = Mock(spec=FileUserConfigRepository)
         repository.load.return_value = UserConfig(model={})
         service = UserConfigService.load(repository)
-        settings = ModelSettings(self.ui, service)
+        settings = ChatPage(self.ui, service, Mock(messages=[]))
 
-        self.assertTrue(settings.save("open_router", "key", ["model"]))
+        self.assertTrue(settings.save_settings("open_router", "key", ["model"]))
 
         self.assertEqual(repository.load.call_count, 2)
         repository.save.assert_called_once()

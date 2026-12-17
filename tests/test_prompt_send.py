@@ -1,19 +1,46 @@
 import asyncio
 import unittest
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, call, patch
 
-from ui.prompt_input import PromptInput
+from interface.llm_api import CompletionError
 from interface.user_config import UserConfig
 from service.user_config_service import UserConfigService
+from ui.pages.chat import ChatPage
+
+
+def make_page(ui, on_send):
+    page = ChatPage(ui, UserConfigService(UserConfig(model={})), Mock(messages=[]))
+    page.on_send = on_send
+    return page
 
 
 class PromptSendTests(unittest.IsolatedAsyncioTestCase):
+    async def test_page_sends_and_displays_response(self):
+        chat = Mock(messages=[], completion=AsyncMock(return_value="answer"))
+        page = ChatPage(Mock(), UserConfigService(UserConfig(model={})), chat)
+        with patch.object(page, "_add_message") as add_message:
+            await page.on_send("open_router", "model", "question")
+        chat.completion.assert_awaited_once_with("open_router", "model", "question")
+        self.assertEqual(
+            add_message.call_args_list,
+            [call("question", sent=True), call("answer", sent=False)],
+        )
+
+    async def test_page_reports_completion_error(self):
+        chat = Mock(
+            messages=[], completion=AsyncMock(side_effect=CompletionError("failed"))
+        )
+        ui = Mock()
+        page = ChatPage(ui, UserConfigService(UserConfig(model={})), chat)
+        with patch.object(page, "_add_message") as add_message:
+            await page.on_send("open_router", "model", "question")
+        add_message.assert_called_once_with("question", sent=True)
+        ui.notify.assert_called_once_with("failed", type="negative")
+
     async def test_missing_model_notifies_without_sending(self):
         on_send = AsyncMock()
         ui = Mock()
-        prompt = PromptInput(
-            ui, UserConfigService(UserConfig(model={})), on_send=on_send
-        )
+        prompt = make_page(ui, on_send)
         await prompt._send()
         ui.notify.assert_called_once_with(
             "Select a model before sending.", type="negative"
@@ -21,11 +48,7 @@ class PromptSendTests(unittest.IsolatedAsyncioTestCase):
         on_send.assert_not_awaited()
 
     async def test_send_lock_is_released_if_callback_fails(self):
-        prompt = PromptInput(
-            Mock(),
-            UserConfigService(UserConfig(model={})),
-            on_send=AsyncMock(side_effect=RuntimeError("failed")),
-        )
+        prompt = make_page(Mock(), AsyncMock(side_effect=RuntimeError("failed")))
         prompt.model_select = Mock(value=("open_router", "model"))
         prompt.prompt = Mock(value="question")
         with self.assertRaises(RuntimeError):
@@ -34,9 +57,7 @@ class PromptSendTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_keyboard_send_uses_value_from_key_event(self):
         on_send = AsyncMock()
-        prompt = PromptInput(
-            Mock(), UserConfigService(UserConfig(model={})), on_send=on_send
-        )
+        prompt = make_page(Mock(), on_send)
         prompt.model_select = Mock(value=("open_router", "model"))
         prompt.prompt = Mock(value="stale value")
 
@@ -60,9 +81,7 @@ class PromptSendTests(unittest.IsolatedAsyncioTestCase):
 
         on_send = AsyncMock(side_effect=send)
         ui = Mock()
-        prompt = PromptInput(
-            ui, UserConfigService(UserConfig(model={})), on_send=on_send
-        )
+        prompt = make_page(ui, on_send)
         prompt.model_select = Mock(value=("open_router", "model"))
         prompt.prompt = Mock(value="first")
         prompt.send_button = Mock()
@@ -94,9 +113,7 @@ class PromptSendTests(unittest.IsolatedAsyncioTestCase):
             started.set()
             await asyncio.Event().wait()
 
-        prompt = PromptInput(
-            Mock(), UserConfigService(UserConfig(model={})), on_send=send
-        )
+        prompt = make_page(Mock(), send)
         prompt.model_select = Mock(value=("open_router", "model"))
         prompt.prompt = Mock(value="question")
         sending = asyncio.create_task(prompt._send())

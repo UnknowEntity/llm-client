@@ -11,6 +11,31 @@ from service.user_config_service import UserConfigService
 
 
 class ServiceTests(unittest.TestCase):
+    def test_main_initializes_page_services(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch(
+                "repository.app_config_repository.get_save_dir",
+                return_value=Path(directory),
+            ):
+                import main
+
+        config, api, chat = Mock(), Mock(), Mock()
+        with (
+            patch.object(main.UserConfigService, "load", return_value=config),
+            patch.object(main, "LLMApiService", return_value=api) as api_class,
+            patch.object(main, "ChatService", return_value=chat) as chat_class,
+            patch.object(main, "ChatPage") as page_class,
+            patch.object(main.ui, "run") as run,
+            patch.dict(main.app.native.window_args, {"maximized": False}),
+        ):
+            main.main()
+            api_class.assert_called_once_with(user_config=config, api_config=main.APP_CONFIG.api)
+            chat_class.assert_called_once_with(api)
+            page_class.assert_called_once_with(main.ui, config, chat)
+            page_class.return_value.render.assert_called_once_with()
+            self.assertTrue(main.app.native.window_args["maximized"])
+            run.assert_called_once_with(native=True)
+
     def test_app_config_service_uses_repository(self):
         config = AppConfig(api=APIConfig(open_router=SourceConfig(
             src_url="https://example.test", completions_api="/chat"
