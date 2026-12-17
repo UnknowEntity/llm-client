@@ -1,4 +1,4 @@
-from components.base import Base
+from ui.base import Base
 
 
 class MainWindow(Base):

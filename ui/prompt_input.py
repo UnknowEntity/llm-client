@@ -4,7 +4,7 @@ from collections.abc import Awaitable, Callable
 from nicegui import ui as niceui
 from nicegui.events import GenericEventArguments
 
-from components.base import Base
+from ui.base import Base
 from service.user_config_service import UserConfigService
 
 
@@ -61,11 +61,15 @@ class PromptInput(Base):
                         }""",
                     )
                 )
-                self.send_button = self.ui.button(
-                    "Send",
-                    icon="arrow_upward",
-                    on_click=self._on_button_click,
-                ).props("unelevated no-caps").classes("send-button")
+                self.send_button = (
+                    self.ui.button(
+                        "Send",
+                        icon="arrow_upward",
+                        on_click=self._on_button_click,
+                    )
+                    .props("unelevated no-caps")
+                    .classes("send-button")
+                )
 
     def _model_options(self):
         return {

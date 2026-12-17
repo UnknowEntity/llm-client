@@ -3,8 +3,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from components.model_settings import ModelSettings
-from interface.user_config import AvailableSource, ModelConfig, SourceModelConfig, UserConfig
+from ui.model_settings import ModelSettings
+from interface.user_config import (
+    AvailableSource,
+    ModelConfig,
+    SourceModelConfig,
+    UserConfig,
+)
 from repository.user_config_repository import FileUserConfigRepository
 from service.user_config_service import UserConfigService
 
@@ -14,7 +19,8 @@ class ModelSettingsTests(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
         path_patch = patch(
-            "repository.user_config_repository.get_save_dir", return_value=Path(self.temp_dir.name)
+            "repository.user_config_repository.get_save_dir",
+            return_value=Path(self.temp_dir.name),
         )
         path_patch.start()
         self.addCleanup(path_patch.stop)
@@ -27,13 +33,15 @@ class ModelSettingsTests(unittest.TestCase):
         existing = ModelConfig(
             model_name="existing", source=AvailableSource.OPEN_ROUTER
         )
-        self.repository.save(UserConfig(
-            model={
-                AvailableSource.OPEN_ROUTER: SourceModelConfig(
-                    api_key="old", models=[existing]
-                )
-            }
-        ))
+        self.repository.save(
+            UserConfig(
+                model={
+                    AvailableSource.OPEN_ROUTER: SourceModelConfig(
+                        api_key="old", models=[existing]
+                    )
+                }
+            )
+        )
 
         self.assertTrue(
             self.settings.save(

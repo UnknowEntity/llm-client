@@ -7,7 +7,12 @@ import httpx
 
 from interface.app_config import APIConfig, SourceConfig
 from interface.llm_api import AssistantMessage, CompletionError, UserMessage
-from interface.user_config import AvailableSource, ModelConfig, SourceModelConfig, UserConfig
+from interface.user_config import (
+    AvailableSource,
+    ModelConfig,
+    SourceModelConfig,
+    UserConfig,
+)
 from service.chat_service import ChatService
 from service.llm_api_service import LLMApiService
 from service.user_config_service import UserConfigService
@@ -16,14 +21,16 @@ from service.user_config_service import UserConfigService
 class LLMApiTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.api = LLMApiService(
-            user_config=UserConfigService(UserConfig(
-                model={
-                    AvailableSource.OPEN_ROUTER: SourceModelConfig(
-                        api_key="secret-key",
-                        models=[ModelConfig(model_name="test-model")],
-                    )
-                }
-            )),
+            user_config=UserConfigService(
+                UserConfig(
+                    model={
+                        AvailableSource.OPEN_ROUTER: SourceModelConfig(
+                            api_key="secret-key",
+                            models=[ModelConfig(model_name="test-model")],
+                        )
+                    }
+                )
+            ),
             api_config=APIConfig(
                 open_router=SourceConfig(
                     src_url="https://example.test", completions_api="/chat/completions"
@@ -45,29 +52,36 @@ class LLMApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(str(request.url), "https://example.test/chat/completions")
             self.assertEqual(request.headers["Authorization"], "Bearer secret-key")
             self.assertEqual(payload["model"], "test-model")
-            self.assertEqual([msg["content"] for msg in payload["messages"]], ["earlier", "question"])
+            self.assertEqual(
+                [msg["content"] for msg in payload["messages"]], ["earlier", "question"]
+            )
             return httpx.Response(
                 200,
                 json={
                     "id": "request-id",
-                    "choices": [{
-                        "finish_reason": "stop",
-                        "message": {
-                            "role": "assistant",
-                            "content": "# Answer\n\nHere it is.",
-                            "reasoning": "private reasoning",
-                        },
-                    }],
+                    "choices": [
+                        {
+                            "finish_reason": "stop",
+                            "message": {
+                                "role": "assistant",
+                                "content": "# Answer\n\nHere it is.",
+                                "reasoning": "private reasoning",
+                            },
+                        }
+                    ],
                 },
             )
 
         with self.assertLogs("utils.logger", level="INFO") as logs:
             answer = await self.request(handler)
         self.assertEqual(answer, "# Answer\n\nHere it is.")
-        self.assertEqual(self.chat.messages[-2:], [
-            UserMessage(content="question"),
-            AssistantMessage(content=answer),
-        ])
+        self.assertEqual(
+            self.chat.messages[-2:],
+            [
+                UserMessage(content="question"),
+                AssistantMessage(content=answer),
+            ],
+        )
         self.assertNotIn("private reasoning", "\n".join(logs.output))
         self.assertNotIn("secret-key", "\n".join(logs.output))
         self.assertNotIn(answer, "\n".join(logs.output))
@@ -76,8 +90,14 @@ class LLMApiTests(unittest.IsolatedAsyncioTestCase):
         responses = [
             httpx.Response(200, content=b"not json"),
             httpx.Response(200, json={"choices": []}),
-            httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": None}}]}),
-            httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": " "}}]}),
+            httpx.Response(
+                200,
+                json={"choices": [{"message": {"role": "assistant", "content": None}}]},
+            ),
+            httpx.Response(
+                200,
+                json={"choices": [{"message": {"role": "assistant", "content": " "}}]},
+            ),
             httpx.Response(429, text="sensitive provider details"),
         ]
         for response in responses:
@@ -128,19 +148,27 @@ class LLMApiTests(unittest.IsolatedAsyncioTestCase):
         def handler(request):
             requests.append(json.loads(request.content)["messages"])
             return httpx.Response(
-                200, json={"choices": [{"message": {"role": "assistant", "content": "answer"}}]}
+                200,
+                json={
+                    "choices": [{"message": {"role": "assistant", "content": "answer"}}]
+                },
             )
 
         first = [UserMessage(content="first")]
         second = [UserMessage(content="second")]
         for messages in (first, second):
             client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-            with patch("service.llm_api_service.httpx.AsyncClient", return_value=client):
+            with patch(
+                "service.llm_api_service.httpx.AsyncClient", return_value=client
+            ):
                 self.assertEqual(
-                    await self.api.completion("open_router", "test-model", messages), "answer"
+                    await self.api.completion("open_router", "test-model", messages),
+                    "answer",
                 )
-        self.assertEqual([[message["content"] for message in request] for request in requests],
-                         [["first"], ["second"]])
+        self.assertEqual(
+            [[message["content"] for message in request] for request in requests],
+            [["first"], ["second"]],
+        )
         self.assertEqual(first, [UserMessage(content="first")])
         self.assertEqual(second, [UserMessage(content="second")])
 
@@ -151,12 +179,21 @@ class LLMApiTests(unittest.IsolatedAsyncioTestCase):
         def handler(request):
             requests.append(json.loads(request.content)["messages"])
             return httpx.Response(
-                200, json={"choices": [{"message": {"role": "assistant", "content": "answer"}}]}
+                200,
+                json={
+                    "choices": [{"message": {"role": "assistant", "content": "answer"}}]
+                },
             )
 
-        for chat, prompt in ((self.chat, "first"), (other_chat, "second"), (self.chat, "third")):
+        for chat, prompt in (
+            (self.chat, "first"),
+            (other_chat, "second"),
+            (self.chat, "third"),
+        ):
             client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-            with patch("service.llm_api_service.httpx.AsyncClient", return_value=client):
+            with patch(
+                "service.llm_api_service.httpx.AsyncClient", return_value=client
+            ):
                 await chat.completion("open_router", "test-model", prompt)
         self.assertEqual(
             [[message["content"] for message in request] for request in requests],

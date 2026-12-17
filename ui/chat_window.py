@@ -2,8 +2,8 @@ from collections.abc import Callable
 
 from nicegui import ui as niceui
 
-from components.base import Base
-from components.model_settings import ModelSettings
+from ui.base import Base
+from ui.model_settings import ModelSettings
 from service.user_config_service import UserConfigService
 
 

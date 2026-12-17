@@ -1,10 +1,10 @@
 from nicegui import app, ui
 
-from components.base import Base
-from components.chat_content import ChatContent
-from components.chat_window import ChatWindow
-from components.main_window import MainWindow
-from components.prompt_input import PromptInput
+from ui.base import Base
+from ui.chat_content import ChatContent
+from ui.chat_window import ChatWindow
+from ui.main_window import MainWindow
+from ui.prompt_input import PromptInput
 from interface.llm_api import CompletionError
 from service.chat_service import ChatService
 from service.llm_api_service import LLMApiService

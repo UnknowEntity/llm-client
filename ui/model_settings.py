@@ -2,7 +2,7 @@ from collections.abc import Callable
 
 from pydantic import ValidationError
 
-from components.base import Base
+from ui.base import Base
 from interface.user_config import AvailableSource
 from service.user_config_service import UserConfigService
 from utils.logger import logger

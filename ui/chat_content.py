@@ -1,6 +1,6 @@
 from nicegui import ui as niceui
 
-from components.base import Base
+from ui.base import Base
 from interface.llm_api import BaseMessage
 
 
