@@ -2,13 +2,11 @@ import asyncio
 
 from nicegui import ui as niceui
 from nicegui.events import GenericEventArguments
-from pydantic import ValidationError
-
 from interface.llm_api import CompletionError
-from interface.user_config import AvailableSource
 from service.chat_service import ChatService
 from service.user_config_service import UserConfigService
-from utils.logger import logger
+from ui.components.header import render_header
+from ui.components.model_settings import ModelSettings
 
 
 class ChatPage:
@@ -16,6 +14,7 @@ class ChatPage:
         self.ui = ui
         self.user_config = user_config
         self.chat = chat
+        self.settings = ModelSettings(ui, user_config, on_save=self.refresh_models)
         self.messages: niceui.column | None = None
         self.chat_scroll: niceui.scroll_area | None = None
         self.prompt: niceui.textarea | None = None
@@ -27,23 +26,9 @@ class ChatPage:
 
     def render(self):
         self._apply_styles()
-        settings_dialog = self._render_settings()
+        settings_dialog = self.settings.render()
         with self.ui.column().classes("app-shell"):
-            with self.ui.row().classes(
-                "app-header items-center justify-between no-wrap"
-            ):
-                with self.ui.row().classes("items-center no-wrap gap-3"):
-                    with self.ui.element("div").classes("brand-icon"):
-                        self.ui.icon("forum", size="22px")
-                    with self.ui.column().classes("gap-0"):
-                        self.ui.label("LLM Client").classes("brand-title")
-                        self.ui.label("Your conversation space").classes("muted")
-                with self.ui.row().classes("items-center no-wrap"):
-                    self.ui.label("Sample chat").classes("demo-badge")
-                    self.ui.button(
-                        icon="settings", on_click=settings_dialog.open
-                    ).props("flat round").tooltip("Model settings")
-
+            render_header(self.ui, "Sample chat", settings_dialog.open)
             self._render_conversation()
             self._render_prompt()
             self.ui.label("Demo only · No AI model connected").classes("composer-note")
@@ -77,70 +62,6 @@ class ChatPage:
             self.ui.notify(str(error), type="negative")
             return
         self._add_message(response, sent=False)
-
-    def _render_settings(self):
-        with self.ui.dialog() as dialog, self.ui.card().classes("w-full max-w-lg"):
-            self.ui.label("Model settings").classes("text-h6")
-            source = self.ui.select(
-                {
-                    item.value: item.name.replace("_", " ").title()
-                    for item in AvailableSource
-                },
-                label="Source",
-                value=next(iter(AvailableSource)).value,
-            ).classes("w-full")
-            api_key = self.ui.input(
-                "API key", password=True, password_toggle_button=True
-            ).classes("w-full")
-            models = (
-                self.ui.select([], label="Models", multiple=True, new_value_mode="add-unique")
-                .props("use-chips")
-                .classes("w-full")
-            )
-            self.ui.label("Type a model ID and press Enter to add it.").classes("muted")
-            self.ui.label(
-                "Saving updates the API key for all models from this source."
-            ).classes("muted")
-
-            def save():
-                if self.save_settings(source.value, api_key.value, models.value):
-                    api_key.value = ""
-                    models.value = []
-                    dialog.close()
-
-            with self.ui.row().classes("w-full justify-end"):
-                self.ui.button("Cancel", on_click=dialog.close).props("flat no-caps")
-                self.ui.button("Save", on_click=save).props("unelevated no-caps")
-        return dialog
-
-    def save_settings(self, source_value, api_key, model_names):
-        try:
-            source = AvailableSource(source_value)
-        except ValueError:
-            self.ui.notify("Select a valid source.", type="negative")
-            return False
-
-        api_key = api_key.strip()
-        names = list(dict.fromkeys(name.strip() for name in model_names if name.strip()))
-        if not api_key or not names:
-            self.ui.notify(
-                "Enter an API key and at least one model ID.", type="negative"
-            )
-            return False
-
-        try:
-            self.user_config.save_models(source, api_key, names)
-        except (OSError, ValidationError) as error:
-            logger.error("Could not save model settings (%s)", type(error).__name__)
-            self.ui.notify(
-                "Could not save model settings. Check the application logs.",
-                type="negative",
-            )
-            return False
-
-        self.refresh_models()
-        self.ui.notify("Model settings saved.", type="positive")
-        return True
 
     def _render_prompt(self):
         with (
@@ -248,21 +169,6 @@ class ChatPage:
             body { margin: 0; background: #f7f8fc; color: #24283b; }
             .nicegui-content { padding: 0; gap: 0; width: 100%; }
             .app-shell { height: 100vh; height: 100dvh; width: 100%; gap: 0; }
-            .app-header {
-                flex: none; width: 100%; padding: 18px 32px;
-                background: white; border-bottom: 1px solid #e8eaf2;
-            }
-            .brand-icon {
-                display: flex; align-items: center; justify-content: center;
-                width: 42px; height: 42px; border-radius: 13px;
-                background: #5854d6; color: white;
-            }
-            .brand-title { font-size: 16px; font-weight: 700; line-height: 1.3; }
-            .muted { color: #858b9f; font-size: 12px; }
-            .demo-badge {
-                color: #6b679f; background: #f1f0fc; border-radius: 99px;
-                font-size: 12px; font-weight: 600; padding: 6px 12px;
-            }
             .chat-scroll { flex: 1 1 0; min-height: 0; width: 100%; }
             .chat-content { width: min(100%, 800px); margin: 0 auto; padding: 32px 24px; gap: 0; }
             .conversation-title { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
@@ -292,7 +198,6 @@ class ChatPage:
             .send-button { border-radius: 11px; }
             .composer-note { text-align: center; width: 100%; font-size: 11px; color: #969caf; }
             @media (max-width: 600px) {
-                .app-header { padding: 14px 18px; }
                 .chat-content { padding: 24px 16px; }
                 .composer-area { padding: 8px 16px 16px; }
             }

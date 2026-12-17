@@ -21,5 +21,6 @@ and repository contracts, and `repository/` implements config-file access.
 Config services accept repositories as dependencies; the LLM service makes
 HTTP requests directly using supplied messages. Each chat service owns its
 conversation history and adds a message pair only after a successful response.
-The chat UI lives in `ui/pages/`; `main.py` initializes the services and
+The chat UI lives in `ui/pages/`, with shared header and model settings
+components in `ui/components/`; `main.py` initializes the services and
 supplies them to the page.

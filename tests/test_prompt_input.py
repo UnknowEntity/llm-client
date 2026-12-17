@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from nicegui import ui
 
@@ -12,10 +12,21 @@ from interface.user_config import (
     UserConfig,
 )
 from service.user_config_service import UserConfigService
+from ui.components.header import render_header
 from ui.pages.chat import ChatPage
 
 
 class PromptInputTests(unittest.TestCase):
+    def test_header_accepts_page_label_and_settings_action(self):
+        ui_mock = MagicMock()
+        on_settings_click = Mock()
+
+        render_header(ui_mock, "Another page", on_settings_click)
+
+        ui_mock.label.assert_any_call("Another page")
+        ui_mock.button.call_args.kwargs["on_click"]()
+        on_settings_click.assert_called_once_with()
+
     def test_selects_first_model_with_source(self):
         source = AvailableSource.OPEN_ROUTER
         config = UserConfigService(
@@ -56,13 +67,13 @@ class PromptInputTests(unittest.TestCase):
                 self.assertIsNone(prompt.model_select.value)
 
                 self.assertTrue(
-                    prompt.save_settings("open_router", "key", ["first", "second"])
+                    prompt.settings.save("open_router", "key", ["first", "second"])
                 )
                 source = AvailableSource.OPEN_ROUTER
                 self.assertEqual(prompt.model_select.value, (source.value, "first"))
                 prompt.model_select.value = (source.value, "second")
 
-                self.assertTrue(prompt.save_settings("open_router", "new-key", ["third"]))
+                self.assertTrue(prompt.settings.save("open_router", "new-key", ["third"]))
                 self.assertEqual(prompt.model_select.value, (source.value, "second"))
                 self.assertIn((source.value, "third"), prompt.model_select.options)
                 self.assertEqual(config.get_api_key("open_router"), "new-key")
