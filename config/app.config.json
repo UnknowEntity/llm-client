@@ -1,0 +1,8 @@
+{
+  "api": {
+    "open_router": {
+      "src_url": "https://openrouter.ai",
+      "completions_api": "/api/v1/chat/completions"
+    }
+  }
+}

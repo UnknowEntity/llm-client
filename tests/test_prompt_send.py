@@ -1,0 +1,98 @@
+import asyncio
+import unittest
+from unittest.mock import AsyncMock, Mock
+
+from components.prompt_input import PromptInput
+from interface.user_config import UserConfig
+
+
+class PromptSendTests(unittest.IsolatedAsyncioTestCase):
+    async def test_missing_model_notifies_without_sending(self):
+        on_send = AsyncMock()
+        ui = Mock()
+        prompt = PromptInput(ui, UserConfig(model={}), on_send=on_send)
+        await prompt._send()
+        ui.notify.assert_called_once_with("Select a model before sending.", type="negative")
+        on_send.assert_not_awaited()
+
+    async def test_send_lock_is_released_if_callback_fails(self):
+        prompt = PromptInput(
+            Mock(), UserConfig(model={}), on_send=AsyncMock(side_effect=RuntimeError("failed"))
+        )
+        prompt.model_select = Mock(value=("open_router", "model"))
+        prompt.prompt = Mock(value="question")
+        with self.assertRaises(RuntimeError):
+            await prompt._send()
+        self.assertFalse(prompt.is_sending)
+
+    async def test_keyboard_send_uses_value_from_key_event(self):
+        on_send = AsyncMock()
+        prompt = PromptInput(Mock(), UserConfig(model={}), on_send=on_send)
+        prompt.model_select = Mock(value=("open_router", "model"))
+        prompt.prompt = Mock(value="stale value")
+
+        await prompt._on_prompt_keydown(Mock(args="first line\nsecond line"))
+
+        on_send.assert_awaited_once_with(
+            "open_router", "model", "first line\nsecond line"
+        )
+        self.assertEqual(prompt.prompt.value, "")
+
+    async def test_abort_cancels_send_and_enter_does_not_send_while_waiting(self):
+        started = asyncio.Event()
+        cancelled = asyncio.Event()
+
+        async def send(source, model, text):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+
+        on_send = AsyncMock(side_effect=send)
+        ui = Mock()
+        prompt = PromptInput(ui, UserConfig(model={}), on_send=on_send)
+        prompt.model_select = Mock(value=("open_router", "model"))
+        prompt.prompt = Mock(value="first")
+        prompt.send_button = Mock()
+
+        sending = asyncio.create_task(prompt._send())
+        await asyncio.wait_for(started.wait(), timeout=1)
+        prompt.send_button.set_text.assert_called_with("Abort")
+        prompt.prompt.value = "draft"
+        await prompt._on_prompt_keydown(Mock(args="draft"))
+        self.assertEqual(on_send.await_count, 1)
+        self.assertEqual(prompt.prompt.value, "draft")
+
+        await prompt._on_button_click()
+        await asyncio.wait_for(sending, timeout=1)
+        self.assertTrue(cancelled.is_set())
+        self.assertFalse(prompt.is_sending)
+        prompt.send_button.set_text.assert_called_with("Send")
+        prompt.send_button.enable.assert_called_once()
+        ui.notify.assert_called_once_with("Response aborted.", type="info")
+
+        on_send.side_effect = None
+        await prompt._on_button_click()
+        on_send.assert_awaited_with("open_router", "model", "draft")
+
+    async def test_external_cancellation_is_propagated(self):
+        started = asyncio.Event()
+
+        async def send(source, model, text):
+            started.set()
+            await asyncio.Event().wait()
+
+        prompt = PromptInput(Mock(), UserConfig(model={}), on_send=send)
+        prompt.model_select = Mock(value=("open_router", "model"))
+        prompt.prompt = Mock(value="question")
+        sending = asyncio.create_task(prompt._send())
+        await asyncio.wait_for(started.wait(), timeout=1)
+        sending.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await sending
+        self.assertFalse(prompt.is_sending)
+
+
+if __name__ == "__main__":
+    unittest.main()
