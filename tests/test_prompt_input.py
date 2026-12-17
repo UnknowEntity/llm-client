@@ -73,7 +73,11 @@ class PromptInputTests(unittest.TestCase):
                 self.assertEqual(prompt.model_select.value, (source.value, "first"))
                 prompt.model_select.value = (source.value, "second")
 
-                self.assertTrue(prompt.settings.save("open_router", "new-key", ["third"]))
+                self.assertTrue(
+                    prompt.settings.save(
+                        "open_router", "new-key", ["third"], overwrite=True
+                    )
+                )
                 self.assertEqual(prompt.model_select.value, (source.value, "second"))
                 self.assertIn((source.value, "third"), prompt.model_select.options)
                 self.assertEqual(config.get_api_key("open_router"), "new-key")

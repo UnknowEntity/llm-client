@@ -29,6 +29,11 @@ class ModelSettings:
                 label="Source",
                 value=next(iter(AvailableSource)).value,
             ).classes("w-full")
+            overwrite = self.ui.checkbox("Overwrite existing API key")
+            warning = self.ui.label(
+                "Warning: overwriting the API key will permanently replace the old key. "
+                "The old key will be lost forever."
+            ).style("color: #c62828; font-size: 12px")
             api_key = self.ui.input(
                 "API key", password=True, password_toggle_button=True
             ).classes("w-full")
@@ -41,13 +46,45 @@ class ModelSettings:
                 "color: #858b9f; font-size: 12px"
             )
             self.ui.label(
-                "Saving updates the API key for all models from this source."
+                "Saving adds models; existing models cannot be removed here. "
+                "The API key is shared by all models from this source."
             ).style("color: #858b9f; font-size: 12px")
 
-            def save():
-                if self.save(source.value, api_key.value, models.value):
+            def update_key_fields():
+                source_config = self.user_config.config.model.get(
+                    AvailableSource(source.value)
+                )
+                has_key = bool(source_config and source_config.api_key)
+                overwrite.visible = has_key
+                warning.visible = has_key
+                api_key.visible = not has_key or bool(overwrite.value)
+                if not api_key.visible:
                     api_key.value = ""
-                    models.value = []
+
+            def load_source():
+                source_config = self.user_config.config.model.get(
+                    AvailableSource(source.value)
+                )
+                names = (
+                    [model.model_name for model in source_config.models]
+                    if source_config
+                    else []
+                )
+                models.set_options(names, value=names)
+                api_key.value = ""
+                overwrite.value = False
+                update_key_fields()
+
+            source.on_value_change(load_source)
+            overwrite.on_value_change(update_key_fields)
+            dialog.on_value_change(lambda event: load_source() if event.value else None)
+            load_source()
+
+            def save():
+                if self.save(
+                    source.value, api_key.value, models.value, bool(overwrite.value)
+                ):
+                    api_key.value = ""
                     dialog.close()
 
             with self.ui.row().classes("w-full justify-end"):
@@ -55,7 +92,7 @@ class ModelSettings:
                 self.ui.button("Save", on_click=save).props("unelevated no-caps")
         return dialog
 
-    def save(self, source_value, api_key, model_names):
+    def save(self, source_value, api_key, model_names, overwrite=False):
         try:
             source = AvailableSource(source_value)
         except ValueError:
@@ -63,6 +100,9 @@ class ModelSettings:
             return False
 
         api_key = api_key.strip()
+        source_config = self.user_config.config.model.get(source)
+        if source_config and source_config.api_key and not overwrite:
+            api_key = source_config.api_key
         names = list(dict.fromkeys(name.strip() for name in model_names if name.strip()))
         if not api_key or not names:
             self.ui.notify(

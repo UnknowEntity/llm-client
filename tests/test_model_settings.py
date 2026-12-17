@@ -3,6 +3,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from nicegui import ui
+
 from interface.user_config import (
     AvailableSource,
     ModelConfig,
@@ -42,10 +44,13 @@ class ModelSettingsTests(unittest.TestCase):
                 }
             )
         )
+        self.service = UserConfigService.load(self.repository)
+        self.settings = ModelSettings(self.ui, self.service)
 
         self.assertTrue(
             self.settings.save(
-                "open_router", " key ", [" model-a ", "model-b", "existing", "model-a"]
+                "open_router", " key ", [" model-a ", "model-b", "existing", "model-a"],
+                overwrite=True,
             )
         )
 
@@ -70,6 +75,72 @@ class ModelSettingsTests(unittest.TestCase):
                 self.assertFalse(self.settings.save(source, key, models))
                 self.ui.notify.assert_called_with(unittest.mock.ANY, type="negative")
         self.assertFalse((Path(self.temp_dir.name) / "user.config.json").exists())
+
+    def test_existing_key_is_preserved_unless_overwrite_is_selected(self):
+        self.assertTrue(self.settings.save("open_router", "old", ["first"]))
+        self.assertTrue(self.settings.save("open_router", "", ["second"]))
+        self.assertTrue(self.settings.save("open_router", "ignored", ["third"]))
+        self.assertEqual(self.repository.load().model[AvailableSource.OPEN_ROUTER].api_key, "old")
+
+        self.assertFalse(self.settings.save("open_router", " ", ["first"], overwrite=True))
+        self.assertEqual(self.repository.load().model[AvailableSource.OPEN_ROUTER].api_key, "old")
+        self.assertTrue(self.settings.save("open_router", "new", ["first"], overwrite=True))
+        self.assertEqual(self.repository.load().model[AvailableSource.OPEN_ROUTER].api_key, "new")
+
+    def test_dialog_prepopulates_models_and_resets_key_replacement_on_reopen(self):
+        self.assertTrue(self.settings.save("open_router", "secret", ["first", "second"]))
+        settings = ModelSettings(ui, self.service)
+        dialog = settings.render()
+        self.addCleanup(dialog.delete)
+        elements = list(dialog.descendants())
+        models = next(element for element in elements if getattr(element, "label", None) == "Models")
+        api_key = next(element for element in elements if getattr(element, "label", None) == "API key")
+        overwrite = next(
+            element for element in elements
+            if getattr(element, "text", None) == "Overwrite existing API key"
+        )
+        warning = next(
+            element for element in elements
+            if "old key will be lost forever" in str(getattr(element, "text", ""))
+        )
+
+        dialog.open()
+        self.assertEqual(models.value, ["first", "second"])
+        self.assertTrue(overwrite.visible)
+        self.assertTrue(warning.visible)
+        self.assertFalse(api_key.visible)
+        self.assertNotEqual(api_key.value, "secret")
+
+        overwrite.value = True
+        self.assertTrue(api_key.visible)
+        api_key.value = "unsaved"
+        models.value = ["first"]
+        dialog.close()
+        self.assertTrue(self.settings.save("open_router", "", ["third"]))
+        dialog.open()
+        self.assertEqual(models.value, ["first", "second", "third"])
+        self.assertFalse(overwrite.value)
+        self.assertFalse(api_key.visible)
+        self.assertEqual(api_key.value, "")
+
+    def test_dialog_requires_a_key_for_an_unconfigured_source(self):
+        dialog = ModelSettings(ui, self.service).render()
+        self.addCleanup(dialog.delete)
+        elements = list(dialog.descendants())
+        api_key = next(element for element in elements if getattr(element, "label", None) == "API key")
+        overwrite = next(
+            element for element in elements
+            if getattr(element, "text", None) == "Overwrite existing API key"
+        )
+        warning = next(
+            element for element in elements
+            if "old key will be lost forever" in str(getattr(element, "text", ""))
+        )
+
+        dialog.open()
+        self.assertTrue(api_key.visible)
+        self.assertFalse(overwrite.visible)
+        self.assertFalse(warning.visible)
 
     def test_save_failure_is_reported(self):
         with patch.object(self.repository, "save", side_effect=OSError("disk full")):

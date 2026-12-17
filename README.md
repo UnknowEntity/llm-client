@@ -5,10 +5,11 @@ source and model before sending messages; prompts are sent to the selected
 model provider and the conversation is kept for the current session.
 
 Use the settings button in the header to save a source, API key, and one or
-more model IDs (press Enter after each ID). Saving adds models to the selected
-source and updates the shared API key for all its models. API keys are stored
-in plaintext in the application's user data directory; only use keys
-appropriate for local storage.
+more model IDs (press Enter after each ID). Saved models are prepopulated;
+saving adds models without removing existing ones. Existing API keys are kept
+unless you choose to overwrite them. Overwriting permanently replaces the old
+key for all models from that source. API keys are stored in plaintext in the
+application's user data directory; only use keys appropriate for local storage.
 
 The prompt's model selector lists saved models with their sources and selects
 the first by default. Provider errors are shown in the application.
