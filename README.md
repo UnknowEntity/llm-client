@@ -11,6 +11,16 @@ unless you choose to overwrite them. Overwriting permanently replaces the old
 key for all models from that source. API keys are stored in plaintext in the
 application's user data directory; only use keys appropriate for local storage.
 
+In Settings, use the MCP servers tab to connect to an already running server
+using its HTTP(S) URL. The connection is checked before the server is saved.
+The Tools tab lists discovered tools by server; use Refresh tools to reconnect
+and load them again, including after restarting the application. Server URLs
+are stored in plaintext in the user data directory. Loaded tools are sent to
+the selected model provider. When the model requests a tool, review its server,
+name, and arguments and approve or deny execution. Tool results are sent back
+to the provider. A prompt is limited to 10 tool calls. Aborting cannot undo a
+tool that has already started.
+
 The prompt's model selector lists saved models with their sources and selects
 the first by default. Provider errors are shown in the application.
 Press Enter to send a prompt, or Shift+Enter to insert a line break.

@@ -7,8 +7,10 @@ from interface.app_config import APIConfig
 from interface.llm_api import (
     BaseMessage,
     CompletionError,
+    CompletionMessage,
     CompletionResponse,
 )
+from interface.tool import Tool
 from interface.user_config import AvailableSource
 from service.user_config_service import UserConfigService
 from utils.logger import logger
@@ -26,6 +28,20 @@ class LLMApiService:
     async def completion(
         self, source: str, model_name: str, messages: Sequence[BaseMessage]
     ) -> str:
+        message = await self.completion_with_tools(source, model_name, messages, [])
+        if message.tool_calls:
+            raise CompletionError("The model requested an unavailable tool.")
+        if not message.content or not message.content.strip():
+            raise CompletionError("The model provider returned no answer.")
+        return message.content
+
+    async def completion_with_tools(
+        self,
+        source: str,
+        model_name: str,
+        messages: Sequence[BaseMessage],
+        tools: Sequence[Tool],
+    ) -> CompletionMessage:
         try:
             source_enum = AvailableSource(source)
         except ValueError as error:
@@ -52,15 +68,18 @@ class LLMApiService:
             raise CompletionError("The selected source has no configured endpoint.") from error
 
         logger.info("Sending completion request: source=%s model=%s", source, model.model_name)
+        payload = {
+            "model": model.model_name,
+            "messages": [message.model_dump(exclude_none=True) for message in messages],
+        }
+        if tools:
+            payload["tools"] = [tool.model_dump(exclude_none=True) for tool in tools]
         try:
             async with httpx.AsyncClient() as client:
                 response = await client.post(
                     url=f"{source_config.src_url}{source_config.completions_api}",
                     headers={"Authorization": f"Bearer {api_key}"},
-                    json={
-                        "model": model.model_name,
-                        "messages": [message.model_dump() for message in messages],
-                    },
+                    json=payload,
                 )
         except httpx.RequestError as error:
             logger.warning(
@@ -85,14 +104,18 @@ class LLMApiService:
             logger.warning("Invalid completion response: source=%s model=%s", source, model.model_name)
             raise CompletionError("The model provider returned an invalid response.") from error
 
-        if not result.choices or not result.choices[0].message.content.strip():
+        if not result.choices or (
+            not result.choices[0].message.tool_calls
+            and not (result.choices[0].message.content or "").strip()
+        ):
             logger.warning("Empty completion response: source=%s model=%s", source, model.model_name)
             raise CompletionError("The model provider returned no answer.")
 
         choice = result.choices[0]
-        answer = choice.message.content
+        if choice.message.tool_calls and choice.finish_reason in ("length", "content_filter"):
+            raise CompletionError("The model returned an incomplete tool request.")
         logger.info(
             "Completion received: source=%s model=%s status=%s finish_reason=%s",
             source, model.model_name, response.status_code, choice.finish_reason,
         )
-        return answer
+        return choice.message

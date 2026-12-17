@@ -1,12 +1,14 @@
 import asyncio
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
+from mcp.types import CallToolResult, TextContent
 
 from interface.app_config import APIConfig, SourceConfig
 from interface.llm_api import AssistantMessage, CompletionError, UserMessage
+from interface.tool import FunctionDescription, Tool
 from interface.user_config import (
     AvailableSource,
     ModelConfig,
@@ -15,6 +17,7 @@ from interface.user_config import (
 )
 from service.chat_service import ChatService
 from service.llm_api_service import LLMApiService
+from service.mcp_servce_service import McpServiceService
 from service.user_config_service import UserConfigService
 
 
@@ -203,6 +206,188 @@ class LLMApiTests(unittest.IsolatedAsyncioTestCase):
             other_chat.messages,
             [UserMessage(content="second"), AssistantMessage(content="answer")],
         )
+
+    def enable_tools(self):
+        mcp = McpServiceService()
+        mcp.tools = {
+            "server one": [Tool(function=FunctionDescription(name="search", parameters={"type": "object"}))],
+            "server_one": [Tool(function=FunctionDescription(name="search", parameters={"type": "object"}))],
+        }
+        mcp.run_tool = AsyncMock(return_value=CallToolResult(
+            content=[TextContent(type="text", text="found")]
+        ))
+        self.chat = ChatService(self.api, mcp)
+        return mcp
+
+    async def test_tool_calls_are_routed_approved_and_returned_to_model(self):
+        mcp = self.enable_tools()
+        requests = []
+        confirm = AsyncMock(side_effect=[True, False])
+
+        def handler(request):
+            payload = json.loads(request.content)
+            requests.append(payload)
+            if len(requests) == 1:
+                tools = payload["tools"]
+                names = [tool["function"]["name"] for tool in tools]
+                self.assertEqual(len(set(names)), 2)
+                for name in names:
+                    self.assertRegex(name, r"^[A-Za-z0-9_-]{1,64}$")
+                return httpx.Response(200, json={"choices": [{
+                    "message": {
+                        "role": "assistant", "content": None,
+                        "reasoning_details": [{"type": "reasoning.text", "text": "reason"}],
+                        "tool_calls": [
+                            {"id": "call-1", "type": "function",
+                             "function": {"name": names[0], "arguments": '{"query":"first"}'}},
+                            {"id": "call-2", "type": "function",
+                             "function": {"name": names[1], "arguments": '{"query":"second"}'}},
+                        ],
+                    }
+                }]})
+            messages = payload["messages"]
+            self.assertEqual([msg["role"] for msg in messages], ["user", "assistant", "tool", "tool"])
+            self.assertEqual(messages[1]["reasoning_details"][0]["text"], "reason")
+            self.assertEqual(messages[2]["tool_call_id"], "call-1")
+            self.assertEqual(json.loads(messages[2]["content"])["content"][0]["text"], "found")
+            self.assertEqual(messages[3]["tool_call_id"], "call-2")
+            self.assertIn("denied", messages[3]["content"])
+            return httpx.Response(200, json={"choices": [{"message": {
+                "role": "assistant", "content": "done"
+            }}]})
+
+        client_class = httpx.AsyncClient
+
+        def make_client():
+            return client_class(transport=httpx.MockTransport(handler))
+
+        with patch("service.llm_api_service.httpx.AsyncClient", side_effect=make_client):
+            answer = await self.chat.completion("open_router", "test-model", "question", confirm)
+        self.assertEqual(answer, "done")
+        self.assertEqual(confirm.await_count, 2)
+        confirm.assert_any_await("server one", "search", {"query": "first"})
+        confirm.assert_any_await("server_one", "search", {"query": "second"})
+        mcp.run_tool.assert_awaited_once_with("server one", "search", {"query": "first"})
+        self.assertEqual([message.role for message in self.chat.messages],
+                         ["user", "assistant", "tool", "tool", "assistant"])
+
+    async def test_tool_requests_fail_closed_for_invalid_calls_and_without_confirmation(self):
+        mcp = self.enable_tools()
+        alias = self.chat._available_tools()[0][0].function.name
+        cases = [
+            ("unknown", "{}", AsyncMock(return_value=True)),
+            (alias, "[]", AsyncMock(return_value=True)),
+            (alias, '{"x": NaN}', AsyncMock(return_value=True)),
+            (alias, "{}", None),
+        ]
+        for name, arguments, confirm in cases:
+            with self.subTest(name=name, arguments=arguments, confirmation=confirm is not None):
+                def handler(request):
+                    return httpx.Response(200, json={"choices": [{"message": {
+                        "role": "assistant", "content": None,
+                        "tool_calls": [{"id": "id", "type": "function",
+                                        "function": {"name": name, "arguments": arguments}}],
+                    }}]})
+                client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+                with patch("service.llm_api_service.httpx.AsyncClient", return_value=client):
+                    with self.assertRaises(CompletionError):
+                        await self.chat.completion("open_router", "test-model", "question", confirm)
+                if confirm is not None:
+                    confirm.assert_not_awaited()
+                mcp.run_tool.assert_not_awaited()
+                self.assertEqual(self.chat.messages, [])
+
+    async def test_tool_call_limit_and_execution_errors_are_reported(self):
+        mcp = self.enable_tools()
+        confirm = AsyncMock(return_value=True)
+
+        def handler(request):
+            name = json.loads(request.content)["tools"][0]["function"]["name"]
+            return httpx.Response(200, json={"choices": [{"message": {
+                "role": "assistant", "content": None,
+                "tool_calls": [{"id": str(i), "type": "function",
+                                "function": {"name": name, "arguments": "{}"}}
+                               for i in range(11)],
+            }}]})
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        with patch("service.llm_api_service.httpx.AsyncClient", return_value=client):
+            with self.assertRaisesRegex(CompletionError, "limit"):
+                await self.chat.completion("open_router", "test-model", "question", confirm)
+        confirm.assert_not_awaited()
+        mcp.run_tool.assert_not_awaited()
+
+        mcp.run_tool.side_effect = ConnectionError("offline")
+        def single_call(request):
+            name = json.loads(request.content)["tools"][0]["function"]["name"]
+            return httpx.Response(200, json={"choices": [{"message": {
+                "role": "assistant", "content": None,
+                "tool_calls": [{"id": "1", "type": "function",
+                                "function": {"name": name, "arguments": "{}"}}],
+            }}]})
+        client = httpx.AsyncClient(transport=httpx.MockTransport(single_call))
+        with patch("service.llm_api_service.httpx.AsyncClient", return_value=client):
+            with self.assertLogs("utils.logger", level="ERROR"):
+                with self.assertRaisesRegex(CompletionError, "may have already run"):
+                    await self.chat.completion("open_router", "test-model", "question", confirm)
+        self.assertEqual([message.role for message in self.chat.messages], ["user", "assistant", "tool"])
+        self.assertIn("may have run", self.chat.messages[-1].content)
+
+    async def test_abort_during_execution_records_uncertain_and_unstarted_calls(self):
+        mcp = self.enable_tools()
+        started = asyncio.Event()
+
+        async def running_tool(*args):
+            started.set()
+            await asyncio.Event().wait()
+
+        mcp.run_tool.side_effect = running_tool
+
+        def handler(request):
+            name = json.loads(request.content)["tools"][0]["function"]["name"]
+            return httpx.Response(200, json={"choices": [{"message": {
+                "role": "assistant", "content": None,
+                "tool_calls": [
+                    {"id": str(i), "type": "function",
+                     "function": {"name": name, "arguments": "{}"}}
+                    for i in range(2)
+                ],
+            }}]})
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        with patch("service.llm_api_service.httpx.AsyncClient", return_value=client):
+            task = asyncio.create_task(self.chat.completion(
+                "open_router", "test-model", "question", AsyncMock(return_value=True)
+            ))
+            await asyncio.wait_for(started.wait(), 1)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertEqual([message.role for message in self.chat.messages],
+                         ["user", "assistant", "tool", "tool"])
+        self.assertIn("may have run", self.chat.messages[-2].content)
+        self.assertIn("not executed", self.chat.messages[-1].content)
+        mcp.run_tool.assert_awaited_once()
+
+    async def test_incomplete_provider_tool_request_is_not_run(self):
+        mcp = self.enable_tools()
+        confirm = AsyncMock(return_value=True)
+
+        def handler(request):
+            name = json.loads(request.content)["tools"][0]["function"]["name"]
+            return httpx.Response(200, json={"choices": [{
+                "finish_reason": "length",
+                "message": {"role": "assistant", "content": None,
+                            "tool_calls": [{"id": "1", "type": "function",
+                                            "function": {"name": name, "arguments": "{}"}}]},
+            }]})
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        with patch("service.llm_api_service.httpx.AsyncClient", return_value=client):
+            with self.assertRaisesRegex(CompletionError, "incomplete"):
+                await self.chat.completion("open_router", "test-model", "question", confirm)
+        confirm.assert_not_awaited()
+        mcp.run_tool.assert_not_awaited()
 
 
 if __name__ == "__main__":

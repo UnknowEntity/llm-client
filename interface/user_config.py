@@ -1,7 +1,9 @@
 from enum import Enum
 from typing import Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from interface.mcp_server import McpServer
 
 
 class AvailableSource(Enum):
@@ -22,6 +24,7 @@ class SourceModelConfig(BaseModel):
 
 class UserConfig(BaseModel):
     model: dict[AvailableSource, SourceModelConfig]
+    mcp_servers: list[McpServer] = Field(default_factory=list)
 
 
 class UserConfigRepository(Protocol):

@@ -1,6 +1,6 @@
 import asyncio
 import unittest
-from unittest.mock import AsyncMock, Mock, call, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, call, patch
 
 from interface.llm_api import CompletionError
 from interface.user_config import UserConfig
@@ -15,12 +15,58 @@ def make_page(ui, on_send):
 
 
 class PromptSendTests(unittest.IsolatedAsyncioTestCase):
+    async def test_confirmation_displays_details_and_requires_approval(self):
+        class Dialog:
+            is_deleted = False
+
+            def __init__(self):
+                self.result = asyncio.get_running_loop().create_future()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                pass
+
+            def __await__(self):
+                return self.result.__await__()
+
+            def submit(self, result):
+                self.result.set_result(result)
+
+            def delete(self):
+                self.is_deleted = True
+
+        for action, expected in (("Approve", True), ("Deny", False), ("close", False)):
+            with self.subTest(action=action):
+                dialog = Dialog()
+                ui = MagicMock()
+                ui.dialog.return_value = dialog
+                page = ChatPage(ui, UserConfigService(UserConfig(model={})), Mock(messages=[]))
+                task = asyncio.create_task(page._confirm_tool("server", "search", {"query": "hello"}))
+                await asyncio.sleep(0)
+                self.assertFalse(task.done())
+                ui.label.assert_any_call("Server: server")
+                ui.label.assert_any_call("Tool: search")
+                ui.label.assert_any_call('{\n  "query": "hello"\n}')
+                if action == "close":
+                    dialog.submit(None)
+                else:
+                    button_call = next(
+                        call for call in ui.button.call_args_list if call.args[0] == action
+                    )
+                    button_call.kwargs["on_click"]()
+                self.assertIs(await task, expected)
+                self.assertTrue(dialog.is_deleted)
+
     async def test_page_sends_and_displays_response(self):
         chat = Mock(messages=[], completion=AsyncMock(return_value="answer"))
         page = ChatPage(Mock(), UserConfigService(UserConfig(model={})), chat)
         with patch.object(page, "_add_message") as add_message:
             await page.on_send("open_router", "model", "question")
-        chat.completion.assert_awaited_once_with("open_router", "model", "question")
+        chat.completion.assert_awaited_once_with(
+            "open_router", "model", "question", confirm_tool=page._confirm_tool
+        )
         self.assertEqual(
             add_message.call_args_list,
             [call("question", sent=True), call("answer", sent=False)],
@@ -100,7 +146,9 @@ class PromptSendTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(prompt.is_sending)
         prompt.send_button.set_text.assert_called_with("Send")
         prompt.send_button.enable.assert_called_once()
-        ui.notify.assert_called_once_with("Response aborted.", type="info")
+        ui.notify.assert_called_once_with(
+            "Response aborted. A tool already started may still run.", type="info"
+        )
 
         on_send.side_effect = None
         await prompt._on_button_click()

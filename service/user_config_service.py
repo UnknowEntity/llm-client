@@ -6,6 +6,7 @@ from interface.user_config import (
     UserConfigRepository,
 )
 from repository.user_config_repository import FileUserConfigRepository
+from interface.mcp_server import McpServer
 
 
 class UserConfigService:
@@ -59,3 +60,11 @@ class UserConfigService:
         )
         self.repository.save(config)
         self.config.model = config.model
+
+    def save_mcp_server(self, server: McpServer) -> None:
+        config = self.repository.load().model_copy(deep=True)
+        if any(existing.name == server.name for existing in config.mcp_servers):
+            raise ValueError("An MCP server with this name already exists.")
+        config.mcp_servers.append(server)
+        self.repository.save(config)
+        self.config.mcp_servers = config.mcp_servers

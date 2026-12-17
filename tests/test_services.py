@@ -23,6 +23,7 @@ class ServiceTests(unittest.TestCase):
         with (
             patch.object(main.UserConfigService, "load", return_value=config),
             patch.object(main, "LLMApiService", return_value=api) as api_class,
+            patch.object(main, "McpServiceService") as mcp_class,
             patch.object(main, "ChatService", return_value=chat) as chat_class,
             patch.object(main, "ChatPage") as page_class,
             patch.object(main.ui, "run") as run,
@@ -30,8 +31,8 @@ class ServiceTests(unittest.TestCase):
         ):
             main.main()
             api_class.assert_called_once_with(user_config=config, api_config=main.APP_CONFIG.api)
-            chat_class.assert_called_once_with(api)
-            page_class.assert_called_once_with(main.ui, config, chat)
+            chat_class.assert_called_once_with(api, mcp_class.return_value)
+            page_class.assert_called_once_with(main.ui, config, chat, mcp_class.return_value)
             page_class.return_value.render.assert_called_once_with()
             self.assertTrue(main.app.native.window_args["maximized"])
             run.assert_called_once_with(native=True)

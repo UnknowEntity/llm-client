@@ -1,20 +1,27 @@
 import asyncio
+import json
 
 from nicegui import ui as niceui
 from nicegui.events import GenericEventArguments
 from interface.llm_api import CompletionError
 from service.chat_service import ChatService
+from service.mcp_servce_service import McpServiceService
 from service.user_config_service import UserConfigService
 from ui.components.header import render_header
 from ui.components.model_settings import ModelSettings
 
 
 class ChatPage:
-    def __init__(self, ui, user_config: UserConfigService, chat: ChatService):
+    def __init__(
+        self, ui, user_config: UserConfigService, chat: ChatService,
+        mcp_service: McpServiceService | None = None,
+    ):
         self.ui = ui
         self.user_config = user_config
         self.chat = chat
-        self.settings = ModelSettings(ui, user_config, on_save=self.refresh_models)
+        self.settings = ModelSettings(
+            ui, user_config, on_save=self.refresh_models, mcp_service=mcp_service
+        )
         self.messages: niceui.column | None = None
         self.chat_scroll: niceui.scroll_area | None = None
         self.prompt: niceui.textarea | None = None
@@ -44,7 +51,8 @@ class ChatPage:
             )
             self.messages = self.ui.column().classes("messages")
             for message in self.chat.messages:
-                self._add_message(message.content, sent=message.role == "user")
+                if message.role in ("user", "assistant") and message.content:
+                    self._add_message(message.content, sent=message.role == "user")
 
     def _add_message(self, text: str, *, sent: bool) -> None:
         if self.messages is None:
@@ -57,11 +65,33 @@ class ChatPage:
     async def on_send(self, source: str, model: str, text: str) -> None:
         self._add_message(text, sent=True)
         try:
-            response = await self.chat.completion(source, model, text)
+            response = await self.chat.completion(
+                source, model, text, confirm_tool=self._confirm_tool
+            )
         except CompletionError as error:
             self.ui.notify(str(error), type="negative")
             return
         self._add_message(response, sent=False)
+
+    async def _confirm_tool(self, server_name: str, tool_name: str, arguments: dict) -> bool:
+        with self.ui.dialog() as dialog, self.ui.card().classes("w-full max-w-lg"):
+            self.ui.label("Approve MCP tool call?").classes("text-h6")
+            self.ui.label("This tool may access or change external data.")
+            self.ui.label(f"Server: {server_name}")
+            self.ui.label(f"Tool: {tool_name}")
+            self.ui.label("Arguments:")
+            with self.ui.scroll_area().classes("w-full max-h-64"):
+                self.ui.label(
+                    json.dumps(arguments, ensure_ascii=False, indent=2)
+                ).classes("whitespace-pre-wrap break-all")
+            with self.ui.row().classes("w-full justify-end"):
+                self.ui.button("Deny", on_click=lambda: dialog.submit(False))
+                self.ui.button("Approve", on_click=lambda: dialog.submit(True))
+        try:
+            return await dialog is True
+        finally:
+            if not dialog.is_deleted:
+                dialog.delete()
 
     def _render_prompt(self):
         with (
@@ -153,7 +183,9 @@ class ChatPage:
         except asyncio.CancelledError:
             if not self._abort_requested:
                 raise
-            self.ui.notify("Response aborted.", type="info")
+            self.ui.notify(
+                "Response aborted. A tool already started may still run.", type="info"
+            )
         finally:
             self.is_sending = False
             self._send_task = None

@@ -33,4 +33,4 @@ def render_header(ui, label: str, on_settings_click: Callable[[], None]) -> None
             ui.label(label).classes("demo-badge")
             ui.button(icon="settings", on_click=on_settings_click).props(
                 "flat round"
-            ).tooltip("Model settings")
+            ).tooltip("Settings")

@@ -5,7 +5,7 @@ from pydantic import BaseModel
 
 class BaseMessage(BaseModel):
     role: str
-    content: str
+    content: str | None
     name: str | None = None
 
 
@@ -13,8 +13,22 @@ class UserMessage(BaseMessage):
     role: str = "user"
 
 
+class ToolFunctionCall(BaseModel):
+    name: str
+    arguments: str
+
+
+class ToolCall(BaseModel):
+    id: str
+    type: Literal["function"]
+    function: ToolFunctionCall
+
+
 class AssistantMessage(BaseMessage):
-    role: str = "assistant"
+    role: Literal["assistant"] = "assistant"
+    content: str | None = None
+    tool_calls: list[ToolCall] | None = None
+    reasoning_details: list[dict] | None = None
 
 
 class ToolMessage(BaseMessage):
@@ -28,7 +42,9 @@ class CompletionError(Exception):
 
 class CompletionMessage(BaseModel):
     role: Literal["assistant"]
-    content: str
+    content: str | None = None
+    tool_calls: list[ToolCall] | None = None
+    reasoning_details: list[dict] | None = None
 
 
 class CompletionChoice(BaseModel):
