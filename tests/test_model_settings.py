@@ -5,6 +5,8 @@ from unittest.mock import Mock, patch
 
 from components.model_settings import ModelSettings
 from interface.user_config import AvailableSource, ModelConfig, SourceModelConfig, UserConfig
+from repository.user_config_repository import FileUserConfigRepository
+from service.user_config_service import UserConfigService
 
 
 class ModelSettingsTests(unittest.TestCase):
@@ -12,24 +14,26 @@ class ModelSettingsTests(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
         path_patch = patch(
-            "interface.user_config.get_save_dir", return_value=Path(self.temp_dir.name)
+            "repository.user_config_repository.get_save_dir", return_value=Path(self.temp_dir.name)
         )
         path_patch.start()
         self.addCleanup(path_patch.stop)
         self.ui = Mock()
-        self.settings = ModelSettings(self.ui, UserConfig)
+        self.repository = FileUserConfigRepository()
+        self.service = UserConfigService.load(self.repository)
+        self.settings = ModelSettings(self.ui, self.service)
 
     def test_saves_multiple_models_and_preserves_others(self):
         existing = ModelConfig(
             model_name="existing", source=AvailableSource.OPEN_ROUTER
         )
-        UserConfig(
+        self.repository.save(UserConfig(
             model={
                 AvailableSource.OPEN_ROUTER: SourceModelConfig(
                     api_key="old", models=[existing]
                 )
             }
-        ).save()
+        ))
 
         self.assertTrue(
             self.settings.save(
@@ -37,8 +41,8 @@ class ModelSettingsTests(unittest.TestCase):
             )
         )
 
-        saved = UserConfig.load()
-        self.assertEqual(saved.get_api_key("open_router"), "key")
+        saved = self.repository.load()
+        self.assertEqual(saved.model[AvailableSource.OPEN_ROUTER].api_key, "key")
         self.assertEqual(
             saved.model[AvailableSource.OPEN_ROUTER].models,
             [
@@ -60,21 +64,24 @@ class ModelSettingsTests(unittest.TestCase):
         self.assertFalse((Path(self.temp_dir.name) / "user.config.json").exists())
 
     def test_save_failure_is_reported(self):
-        with patch.object(UserConfig, "save", side_effect=OSError("disk full")):
-            with self.assertLogs("components.model_settings", level="ERROR"):
+        with patch.object(self.repository, "save", side_effect=OSError("disk full")):
+            with self.assertLogs("utils.logger", level="ERROR"):
                 self.assertFalse(self.settings.save("open_router", "key", ["model"]))
+        self.assertEqual(self.service.config.model, {})
         self.ui.notify.assert_called_with(unittest.mock.ANY, type="negative")
 
-    def test_uses_injected_config_class(self):
-        config_class = Mock(spec=UserConfig)
-        config_class.load.return_value = UserConfig(model={})
-        settings = ModelSettings(self.ui, config_class)
+    def test_uses_injected_repository(self):
+        repository = Mock(spec=FileUserConfigRepository)
+        repository.load.return_value = UserConfig(model={})
+        service = UserConfigService.load(repository)
+        settings = ModelSettings(self.ui, service)
 
         self.assertTrue(settings.save("open_router", "key", ["model"]))
 
-        config_class.load.assert_called_once_with()
+        self.assertEqual(repository.load.call_count, 2)
+        repository.save.assert_called_once()
         self.assertEqual(
-            config_class.load.return_value.model[AvailableSource.OPEN_ROUTER].api_key,
+            service.config.model[AvailableSource.OPEN_ROUTER].api_key,
             "key",
         )
 

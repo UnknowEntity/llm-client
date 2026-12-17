@@ -3,12 +3,8 @@ from collections.abc import Callable
 from pydantic import ValidationError
 
 from components.base import Base
-from interface.user_config import (
-    AvailableSource,
-    ModelConfig,
-    SourceModelConfig,
-    UserConfig,
-)
+from interface.user_config import AvailableSource
+from service.user_config_service import UserConfigService
 from utils.logger import logger
 
 
@@ -16,7 +12,7 @@ class ModelSettings(Base):
     def __init__(
         self,
         ui,
-        user_config: UserConfig | type[UserConfig],
+        user_config: UserConfigService,
         on_save: Callable[[], None] | None = None,
     ):
         super().__init__()
@@ -83,20 +79,7 @@ class ModelSettings(Base):
             return False
 
         try:
-            config = self.user_config.load()
-            source_config = config.model.get(source)
-            existing_models = source_config.models if source_config else []
-            existing_names = {model.model_name for model in existing_models}
-            new_models = [
-                ModelConfig(model_name=name, source=source)
-                for name in names
-                if name not in existing_names
-            ]
-            config.model[source] = SourceModelConfig(
-                api_key=api_key,
-                models=[*existing_models, *new_models],
-            )
-            config.save()
+            self.user_config.save_models(source, api_key, names)
         except (OSError, ValidationError) as error:
             logger.error("Could not save model settings (%s)", type(error).__name__)
             self.ui.notify(
@@ -105,8 +88,6 @@ class ModelSettings(Base):
             )
             return False
 
-        if isinstance(self.user_config, UserConfig):
-            self.user_config.model = config.model
         if self.on_save is not None:
             self.on_save()
         self.ui.notify("Model settings saved.", type="positive")

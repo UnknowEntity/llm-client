@@ -5,24 +5,27 @@ from components.chat_content import ChatContent
 from components.chat_window import ChatWindow
 from components.main_window import MainWindow
 from components.prompt_input import PromptInput
-from interface.llm_api import CompletionError, LLMApi
-from interface.user_config import UserConfig
+from interface.llm_api import CompletionError
+from service.chat_service import ChatService
+from service.llm_api_service import LLMApiService
+from service.user_config_service import UserConfigService
 from utils.config import APP_CONFIG
 
 
 def main():
-    user_config = UserConfig.load()
-    llm_api = LLMApi(user_config=user_config, api_config=APP_CONFIG.api)
+    user_config = UserConfigService.load()
+    llm_api = LLMApiService(user_config=user_config, api_config=APP_CONFIG.api)
+    chat = ChatService(llm_api)
     components: list[Base] = []
     main_window = MainWindow(ui)
     components.append(main_window)
 
-    chat_content = ChatContent(ui, llm_api.messages)
+    chat_content = ChatContent(ui, chat.messages)
 
     async def on_send(source: str, model: str, text: str) -> None:
         chat_content.add_user_prompt(text)
         try:
-            response = await llm_api.completion(source, model, text)
+            response = await chat.completion(source, model, text)
         except CompletionError as error:
             ui.notify(str(error), type="negative")
             return

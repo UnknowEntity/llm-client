@@ -15,3 +15,9 @@ the first by default. Provider errors are shown in the application.
 Press Enter to send a prompt, or Shift+Enter to insert a line break.
 While a response is pending, Enter cannot send another prompt; use Abort to
 cancel the current request. The provider may still process an aborted request.
+
+Application logic lives in `service/`; `interface/` defines the data models
+and repository contracts, and `repository/` implements config-file access.
+Config services accept repositories as dependencies; the LLM service makes
+HTTP requests directly using supplied messages. Each chat service owns its
+conversation history and adds a message pair only after a successful response.

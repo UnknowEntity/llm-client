@@ -4,20 +4,21 @@ from unittest.mock import AsyncMock, Mock
 
 from components.prompt_input import PromptInput
 from interface.user_config import UserConfig
+from service.user_config_service import UserConfigService
 
 
 class PromptSendTests(unittest.IsolatedAsyncioTestCase):
     async def test_missing_model_notifies_without_sending(self):
         on_send = AsyncMock()
         ui = Mock()
-        prompt = PromptInput(ui, UserConfig(model={}), on_send=on_send)
+        prompt = PromptInput(ui, UserConfigService(UserConfig(model={})), on_send=on_send)
         await prompt._send()
         ui.notify.assert_called_once_with("Select a model before sending.", type="negative")
         on_send.assert_not_awaited()
 
     async def test_send_lock_is_released_if_callback_fails(self):
         prompt = PromptInput(
-            Mock(), UserConfig(model={}), on_send=AsyncMock(side_effect=RuntimeError("failed"))
+            Mock(), UserConfigService(UserConfig(model={})), on_send=AsyncMock(side_effect=RuntimeError("failed"))
         )
         prompt.model_select = Mock(value=("open_router", "model"))
         prompt.prompt = Mock(value="question")
@@ -27,7 +28,7 @@ class PromptSendTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_keyboard_send_uses_value_from_key_event(self):
         on_send = AsyncMock()
-        prompt = PromptInput(Mock(), UserConfig(model={}), on_send=on_send)
+        prompt = PromptInput(Mock(), UserConfigService(UserConfig(model={})), on_send=on_send)
         prompt.model_select = Mock(value=("open_router", "model"))
         prompt.prompt = Mock(value="stale value")
 
@@ -51,7 +52,7 @@ class PromptSendTests(unittest.IsolatedAsyncioTestCase):
 
         on_send = AsyncMock(side_effect=send)
         ui = Mock()
-        prompt = PromptInput(ui, UserConfig(model={}), on_send=on_send)
+        prompt = PromptInput(ui, UserConfigService(UserConfig(model={})), on_send=on_send)
         prompt.model_select = Mock(value=("open_router", "model"))
         prompt.prompt = Mock(value="first")
         prompt.send_button = Mock()
@@ -83,7 +84,7 @@ class PromptSendTests(unittest.IsolatedAsyncioTestCase):
             started.set()
             await asyncio.Event().wait()
 
-        prompt = PromptInput(Mock(), UserConfig(model={}), on_send=send)
+        prompt = PromptInput(Mock(), UserConfigService(UserConfig(model={})), on_send=send)
         prompt.model_select = Mock(value=("open_router", "model"))
         prompt.prompt = Mock(value="question")
         sending = asyncio.create_task(prompt._send())

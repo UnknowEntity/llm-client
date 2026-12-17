@@ -1,3 +1,5 @@
+from typing import Protocol
+
 from pydantic import BaseModel
 
 
@@ -16,6 +18,6 @@ class APIConfig(BaseModel):
 class AppConfig(BaseModel):
     api: APIConfig
 
-    @classmethod
-    def from_dict(cls, config_dict: dict):
-        return cls(**config_dict)
+
+class AppConfigRepository(Protocol):
+    def load(self) -> AppConfig: ...

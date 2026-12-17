@@ -4,7 +4,7 @@ from nicegui import ui as niceui
 
 from components.base import Base
 from components.model_settings import ModelSettings
-from interface.user_config import UserConfig
+from service.user_config_service import UserConfigService
 
 
 class ChatWindow(Base):
@@ -12,7 +12,7 @@ class ChatWindow(Base):
         self,
         ui: niceui,
         label: str,
-        user_config: UserConfig,
+        user_config: UserConfigService,
         children: list[Base],
         on_settings_saved: Callable[[], None] | None = None,
     ):

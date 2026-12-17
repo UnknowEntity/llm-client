@@ -5,14 +5,14 @@ from nicegui import ui as niceui
 from nicegui.events import GenericEventArguments
 
 from components.base import Base
-from interface.user_config import UserConfig
+from service.user_config_service import UserConfigService
 
 
 class PromptInput(Base):
     def __init__(
         self,
         ui: niceui,
-        user_config: UserConfig,
+        user_config: UserConfigService,
         on_send: Callable[[str, str, str], Awaitable[None]],
     ):
         super().__init__()
